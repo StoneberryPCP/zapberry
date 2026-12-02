@@ -878,6 +878,9 @@ ipcMain.handle('bot-testar', botSeguro((texto) => bot.testar(String(texto || '')
 ipcMain.handle('bot-liberar-numero', botSeguro((n) => bot.adicionarNumero(n || {})));
 ipcMain.handle('bot-semanal-agora', botSeguro(() => bot.semanalAgora()));
 ipcMain.handle('bot-saude-agora', botSeguro((opcoes) => bot.saudeAgora(opcoes || {})));
+ipcMain.handle('bot-ensinar', botSeguro((x) => bot.ensinar(x || {})));
+ipcMain.handle('bot-ignorar', botSeguro((texto) => bot.ignorarNaoEntendida(String(texto || ''))));
+ipcMain.handle('bot-esquecer', botSeguro((frase) => bot.esquecer(String(frase || ''))));
 
 // Vincular: lê o chat aberto na conta ativa (JID + nome) — script direto na
 // página (não depende do preload nem de reinício).

@@ -30,6 +30,10 @@ rodando num Chromium completo e atual (sem os engasgos de PWA do QtWebEngine).
   números liberados; roda local, sem IA externa, e só LÊ o sistema. Relatório semanal opcional num grupo escolhido.
   Os números vêm do mesmo código da tela Serraria 360 (`lib/relatorio360.bundle.js`); depois de mudar
   `src/relatorios/serraria360/dados.ts` no Sistema Unificado, regerar com `npm run build:relatorio`.
+  **Ensinar o bot** (aba 🤖 → 🧠): pergunta que ele não entendeu vai para "Não entendi"; "Ensinar" liga a frase a uma
+  resposta (resumo, relatório, paradas, status, serrado, sem serrar, saúde, ajuda). Ele passa a entender a frase e as
+  parecidas (erro de digitação, abreviação, ordem trocada) — sem IA, por comparação de palavras (`lib/bot/aprendizado.js`).
+  As frases ficam no config deste computador (`bot.aprendidas`).
 - **Sempre no topo**, **iniciar com o sistema**, corretor pt-BR, link externo abre no navegador.
 
 ## Rodar em desenvolvimento

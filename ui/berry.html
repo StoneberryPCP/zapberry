@@ -363,6 +363,21 @@
       <pre id="bt-sa-resp" style="display:none"></pre>
     </div>
 
+    <div class="bt-sec" id="bt-aprender">
+      <h3>🧠 Ensinar o bot</h3>
+      <p class="sub">Pergunta que ele não entendeu cai em “Não entendi”. Toque em <b>Ensinar</b> e diga o que ela quer dizer: daí em diante ele entende essa frase e as parecidas (erro de digitação, abreviação, ordem trocada). Período (ontem, semana…) e máquina continuam sendo lidos da pergunta. Nas frases de cliente, tire o nome do cliente antes de salvar.</p>
+      <h3 style="margin-top:4px">❓ Não entendi <span id="bt-n-nao" style="font-weight:600;color:var(--muted)"></span></h3>
+      <div class="bt-lista" id="bt-nao"></div>
+      <h3 style="margin-top:8px">➕ Ensinar uma frase nova</h3>
+      <div class="linha" style="margin-bottom:6px">
+        <input id="bt-ap-frase" placeholder="ex.: quanto saiu ontem" maxlength="120" style="flex:1.4">
+        <select id="bt-ap-tipo" style="flex:1;width:auto"></select>
+        <button class="bt ok" id="bt-ap-add">Ensinar</button>
+      </div>
+      <h3 style="margin-top:8px">📚 Frases aprendidas <span id="bt-n-ap" style="font-weight:600;color:var(--muted)"></span></h3>
+      <div class="bt-lista" id="bt-ap"></div>
+    </div>
+
     <div class="bt-sec">
       <h3>🧪 Testar uma pergunta</h3>
       <p class="sub">Roda sem passar pelo WhatsApp: mostra a resposta que o bot daria (nada é enviado).</p>
@@ -1420,8 +1435,88 @@
     $('bt-sa-pasta').value = c.saude.pastaBackup || '';
     $('bt-sa-tel').value = '';
     $('bt-ag-destino').value = ''; $('bt-sa-destino').value = ''; // recarrega a partir do que foi salvo
-    renderStatusBot(); renderGruposLiberados(); renderNumeros(); renderRecentes(); renderDestinos(); renderLogBot();
+    renderStatusBot(); renderGruposLiberados(); renderNumeros(); renderRecentes(); renderDestinos(); renderLogBot(); renderAprender();
   }
+
+  /* ─── 🧠 Ensinar o bot ─── */
+  const TIPOS_BOT = {
+    resumo: 'Resumo da produção', relatorio: 'Relatório completo', paradas: 'Paradas', status: 'Status das máquinas',
+    serrado: 'Chapas serradas do cliente', semserrar: 'Blocos sem serrar do cliente', saude: 'Saúde do sistema', ajuda: 'Menu de ajuda',
+  };
+  let ensinando = null; // texto do "não entendi" com o formulário aberto (a atualização automática não pisa nele)
+
+  function selectTipos(valor) {
+    const s = el('select', { style: 'width:auto' });
+    s.append(el('option', { value: '', textContent: 'Quer dizer…' }));
+    Object.entries(TIPOS_BOT).forEach(([k, v]) => s.append(el('option', { value: k, textContent: v })));
+    s.value = valor || '';
+    return s;
+  }
+
+  async function acaoAprender(promessa, ok) {
+    try {
+      const cfgNova = await chamarBot(promessa);
+      BOT.config.aprendidas = cfgNova.aprendidas; BOT.config.naoEntendidas = cfgNova.naoEntendidas;
+      ensinando = null;
+      renderAprender();
+      if (ok) botMsg(ok);
+      return true;
+    } catch (e) { botMsg('Erro: ' + e.message, true); return false; }
+  }
+
+  function renderAprender() {
+    const c = BOT.config;
+    const nao = c.naoEntendidas || [], ap = c.aprendidas || [];
+    $('bt-n-nao').textContent = nao.length ? `(${nao.length})` : '';
+    $('bt-n-ap').textContent = ap.length ? `(${ap.length})` : '';
+    const tp = $('bt-ap-tipo');
+    if (!tp.options.length) [...selectTipos('').options].forEach((o) => tp.append(o));
+
+    const boxN = $('bt-nao'); boxN.replaceChildren();
+    if (!nao.length) boxN.append(el('div', { className: 'vazio', textContent: 'Nada pendente — ele entendeu tudo que perguntaram.' }));
+    nao.forEach((x) => {
+      const bEns = el('button', { className: 'bt ok', textContent: 'Ensinar' });
+      const bIgn = el('button', { className: 'bt', textContent: 'Ignorar', title: 'Tira da lista (conversa que não é pergunta, ex.: "bom dia")' });
+      bEns.onclick = () => { ensinando = ensinando === x.texto ? null : x.texto; renderAprender(); };
+      bIgn.onclick = () => acaoAprender(window.whatsapx.botIgnorar(x.texto));
+      boxN.append(el('div', { className: 'bt-it' },
+        el('span', { className: 'n', textContent: `“${x.texto}”`, title: x.texto }),
+        el('span', { className: 'm', textContent: `${x.de || ''} · ${x.quando ? fmtHora(x.quando) : ''}${x.vezes > 1 ? ` · ${x.vezes}x` : ''}` }),
+        bEns, bIgn));
+      if (ensinando === x.texto) {
+        const inp = el('input', { value: x.texto, maxLength: 120, style: 'flex:1.4' });
+        const sel = selectTipos('');
+        sel.style.flex = '1';
+        const salvarB = el('button', { className: 'bt ok', textContent: 'Salvar' });
+        const cancelar = el('button', { className: 'bt', textContent: 'Cancelar' });
+        salvarB.onclick = () => {
+          if (!sel.value) { botMsg('Escolha o que a frase quer dizer.', true); return; }
+          acaoAprender(window.whatsapx.botEnsinar({ frase: inp.value, tipo: sel.value }), `Aprendido: “${inp.value.trim()}” → ${TIPOS_BOT[sel.value]}`);
+        };
+        cancelar.onclick = () => { ensinando = null; renderAprender(); };
+        boxN.append(el('div', { className: 'linha', style: 'margin:0 0 6px 12px' }, inp, sel, salvarB, cancelar));
+      }
+    });
+
+    const boxA = $('bt-ap'); boxA.replaceChildren();
+    if (!ap.length) boxA.append(el('div', { className: 'vazio', textContent: 'Nenhuma frase ensinada ainda.' }));
+    ap.forEach((x) => {
+      const rm = el('button', { className: 'bt', textContent: 'Esquecer' });
+      rm.onclick = () => acaoAprender(window.whatsapx.botEsquecer(x.frase), `Esqueceu: “${x.frase}”`);
+      boxA.append(el('div', { className: 'bt-it' },
+        el('span', { className: 'n', textContent: `“${x.frase}”`, title: x.frase }),
+        el('span', { className: 'm', textContent: '→ ' + (TIPOS_BOT[x.tipo] || x.tipo) }), rm));
+    });
+  }
+
+  $('bt-ap-add').onclick = () => {
+    const frase = $('bt-ap-frase').value.trim(), tipo = $('bt-ap-tipo').value;
+    if (!frase) { botMsg('Digite a frase.', true); return; }
+    if (!tipo) { botMsg('Escolha o que a frase quer dizer.', true); return; }
+    acaoAprender(window.whatsapx.botEnsinar({ frase, tipo }), `Aprendido: “${frase}” → ${TIPOS_BOT[tipo]}`)
+      .then((ok) => { if (ok) $('bt-ap-frase').value = ''; });
+  };
+  $('bt-ap-frase').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('bt-ap-add').click(); });
 
   /** Atualiza só o que muda sozinho (status, quem escreveu, log) sem pisar nas edições da tela. */
   async function atualizarBotVivo() {
@@ -1435,6 +1530,9 @@
         if (salvo && (salvo.ids || []).length) n.ids = [...new Set([...(n.ids || []), ...salvo.ids])];
       });
       renderStatusBot(); renderNumeros(); renderRecentes(); renderLogBot();
+      // perguntas novas em "Não entendi" aparecem sozinhas (menos enquanto alguém está ensinando/digitando ali)
+      BOT.config.naoEntendidas = d.config.naoEntendidas; BOT.config.aprendidas = d.config.aprendidas;
+      if (!ensinando && !$('bt-aprender').contains(document.activeElement)) renderAprender();
     } catch { /* tenta no próximo ciclo */ }
   }
 
@@ -1513,7 +1611,9 @@
     out.style.display = 'block'; out.textContent = 'Consultando o sistema…';
     try {
       const r = await chamarBot(window.whatsapx.botTestar(q));
-      out.textContent = r.mensagens.join('\n\n— — — próxima mensagem — — —\n\n') + (r.erro ? `\n\n[erro interno: ${r.erro}]` : '');
+      const ent = r.intent.tipo === 'desconhecido' ? '❓ Não entendeu — ensine em “🧠 Ensinar o bot”'
+        : `Entendeu como: ${r.intent.tipo}${r.intent.modo ? ' ' + r.intent.modo : ''}${r.intent.aprendida ? ` (🧠 frase aprendida “${r.intent.aprendida}”)` : ' (regra padrão)'}`;
+      out.textContent = ent + '\n\n' + r.mensagens.join('\n\n— — — próxima mensagem — — —\n\n') + (r.erro ? `\n\n[erro interno: ${r.erro}]` : '');
     } catch (e) { out.textContent = 'Erro: ' + e.message; }
   };
   $('bt-teste').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('bt-perguntar').click(); });
