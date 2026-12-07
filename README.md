@@ -35,8 +35,9 @@ rodando num Chromium completo e atual (sem os engasgos de PWA do QtWebEngine).
   parecidas (erro de digitação, abreviação, ordem trocada) — sem IA, por comparação de palavras (`lib/bot/aprendizado.js`).
   As frases ficam no config deste computador (`bot.aprendidas`).
 - **NF do bloco** — aba 🤖 → 🧾: nos chats escolhidos (grupo ou privado), quando alguém manda o número do bloco
-  (ex.: `YHYSPF/ 0626 LPD 202 Lapidus`) o bot responde se tem NF, lendo o campo **🧾Tem NF?** do card no Trello
-  (`lib/bot/nf.js`). Não precisa da palavra-chamada; mensagem sem bloco é ignorada. Responde qualquer pessoa do chat,
+  (ex.: `YHYSPF/ 0626 LPD 202 Lapidus`, `951`) o bot responde se tem NF, lendo o campo **🧾Tem NF?** do card no Trello
+  (`lib/bot/nf.js`). Procura só nos cards abertos do quadro "Fluxo de produção - SBY" (título `BL S14459 - 951(130) - MATERIAL - CLIENTE`);
+  número que bate com blocos de clientes diferentes fica sem resposta, a não ser que o cliente venha junto. Não precisa da palavra-chamada; mensagem sem bloco é ignorada. Responde qualquer pessoa do chat,
   inclusive a própria conta. Precisa da key/token do Trello na tela.
 - **Sempre no topo**, **iniciar com o sistema**, corretor pt-BR, link externo abre no navegador.
 
