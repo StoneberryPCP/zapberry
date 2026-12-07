@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('whatsapx', {
   botContatos: (contaId) => ipcRenderer.invoke('bot-contatos', contaId),
   botVincularIds: () => ipcRenderer.invoke('bot-vincular-ids'),
   botTestar: (texto) => ipcRenderer.invoke('bot-testar', texto),
+  botTestarNf: (texto) => ipcRenderer.invoke('bot-testar-nf', texto),
   botLiberarNumero: (n) => ipcRenderer.invoke('bot-liberar-numero', n),
   botSemanalAgora: () => ipcRenderer.invoke('bot-semanal-agora'),
   botSaudeAgora: (opcoes) => ipcRenderer.invoke('bot-saude-agora', opcoes),

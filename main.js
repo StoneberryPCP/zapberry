@@ -875,6 +875,7 @@ ipcMain.handle('bot-grupos', botSeguro((contaId) => bot.listarGrupos(contaId)));
 ipcMain.handle('bot-contatos', botSeguro((contaId) => bot.listarContatos(contaId)));
 ipcMain.handle('bot-vincular-ids', botSeguro(() => bot.vincularIds()));
 ipcMain.handle('bot-testar', botSeguro((texto) => bot.testar(String(texto || '').slice(0, 300))));
+ipcMain.handle('bot-testar-nf', botSeguro((texto) => bot.testarNf(String(texto || '').slice(0, 300))));
 ipcMain.handle('bot-liberar-numero', botSeguro((n) => bot.adicionarNumero(n || {})));
 ipcMain.handle('bot-semanal-agora', botSeguro(() => bot.semanalAgora()));
 ipcMain.handle('bot-saude-agora', botSeguro((opcoes) => bot.saudeAgora(opcoes || {})));

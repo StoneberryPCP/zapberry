@@ -334,6 +334,21 @@
     </div>
 
     <div class="bt-sec">
+      <h3>🧾 NF do bloco <span id="bt-nf-n" style="font-weight:600;color:var(--muted)"></span></h3>
+      <p class="sub">Nos chats abaixo, quando <b>qualquer pessoa</b> (inclusive a própria conta) manda o número do bloco — ex.: <i>YHYSPF/ 0626 LPD 202 Lapidus</i> —
+        o bot responde na hora se tem NF, lendo o campo <b>🧾Tem NF?</b> do card no Trello. Não precisa da palavra-chamada.
+        Mensagem sem bloco é ignorada. Precisa do bot ligado.</p>
+      <label class="bt-campo"><input type="checkbox" id="bt-nf-ativo"> <b>Responder NF do bloco</b></label>
+      <div class="bt-lista" id="bt-nf-chats"></div>
+      <div class="bt-campo"><span>Adicionar chat</span><select id="bt-nf-sel" style="flex:1;min-width:0"></select></div>
+      <div class="bt-campo"><span>ou telefone</span><input id="bt-nf-tel" placeholder="privado: DDD + número (pra testar no seu)" style="flex:1;min-width:0"><button class="bt ok" id="bt-nf-add">Adicionar</button></div>
+      <div class="bt-campo"><span>Trello key</span><input id="bt-nf-key" placeholder="API key do Trello" style="flex:1;min-width:0" autocomplete="off"></div>
+      <div class="bt-campo"><span>Trello token</span><input id="bt-nf-token" type="password" placeholder="token do Trello" style="flex:1;min-width:0" autocomplete="off"></div>
+      <div class="bt-campo" style="margin-top:4px"><input id="bt-nf-teste" placeholder="Testar: cole a mensagem, ex.: YHYSPF/ 0626 LPD 202 Lapidus" style="flex:1;min-width:0"><button class="bt" id="bt-nf-testar">Testar</button></div>
+      <pre id="bt-nf-resp" style="display:none"></pre>
+    </div>
+
+    <div class="bt-sec">
       <h3>🗓 Relatório semanal automático</h3>
       <p class="sub">Manda o relatório completo da semana anterior (segunda a domingo). O ZapBerry precisa estar aberto; se estava fechado na hora, envia assim que abrir (até 36 h depois).</p>
       <label class="bt-campo"><input type="checkbox" id="bt-ag-ativa"> <b>Enviar toda semana</b></label>
@@ -1254,6 +1269,12 @@
         hora: $('bt-ag-hora').value || '07:00',
         destino,
       },
+      nf: {
+        ...c.nf,
+        ativo: $('bt-nf-ativo').checked,
+        trelloKey: $('bt-nf-key').value.trim(),
+        trelloToken: $('bt-nf-token').value.trim(), // vazio = mantém o salvo
+      },
       saude: {
         ...c.saude,
         ativa: $('bt-sa-ativa').checked,
@@ -1362,10 +1383,27 @@
     });
   }
 
+  function renderNf() {
+    const c = BOT.config;
+    c.nf = c.nf || { ativo: false, chats: [], trelloKey: '', trelloToken: '' };
+    $('bt-nf-n').textContent = c.nf.chats.length ? `(${c.nf.chats.length})` : '';
+    const box = $('bt-nf-chats'); box.replaceChildren();
+    if (!c.nf.chats.length) box.append(el('div', { className: 'vazio', textContent: 'Nenhum chat. Teste primeiro no seu privado, depois adicione o grupo.' }));
+    c.nf.chats.forEach((g) => {
+      const rm = el('button', { className: 'bt', textContent: 'Remover' });
+      rm.onclick = () => { c.nf.chats = c.nf.chats.filter((x) => x.jid !== g.jid); renderNf(); };
+      box.append(el('div', { className: 'bt-it' },
+        el('span', { className: 'n', textContent: g.nome, title: g.nome }),
+        el('span', { className: 'm', textContent: g.jid.endsWith('@g.us') ? 'grupo' : 'privado' }), rm));
+    });
+    preencherDestino($('bt-nf-sel'), null);
+  }
+
   function renderDestinos() {
     const c = BOT.config;
     preencherDestino($('bt-ag-destino'), c.agenda.destino);
     preencherDestino($('bt-sa-destino'), c.saude.destino);
+    if ($('bt-nf-sel')) preencherDestino($('bt-nf-sel'), null);
   }
 
   function preencherDestino(sel, destinoAtual) {
@@ -1404,6 +1442,7 @@
       else if (l.tipo === 'negado') txt = `${rot.negado}: ${l.de} (não liberado)`;
       else if (l.tipo === 'semanal') txt = `${rot.semanal} → ${l.destino}: ${l.enviadas}/${l.mensagens} msg`;
       else if (l.tipo === 'saude') txt = `${rot.saude} → ${l.destino}: ${l.msg}`;
+      else if (l.tipo === 'nf') txt = `🧾 ${l.de}: “${l.texto}” → ${l.blocos}, ${l.enviadas ? 'respondido' : 'falhou o envio'}, ${l.ms} ms`;
       else txt = `${rot[l.tipo] || ''} ${l.msg || l.de || ''}`;
       box.append(el('div', { textContent: `${fmtHora(l.quando)}  ${txt}` }));
     });
@@ -1434,8 +1473,14 @@
     $('bt-sa-sempre').checked = !c.saude.soComProblema;
     $('bt-sa-pasta').value = c.saude.pastaBackup || '';
     $('bt-sa-tel').value = '';
+    const nfc = c.nf || {};
+    $('bt-nf-ativo').checked = !!nfc.ativo;
+    $('bt-nf-key').value = nfc.trelloKey || '';
+    $('bt-nf-token').value = '';
+    $('bt-nf-token').placeholder = nfc.trelloToken ? 'token salvo — deixe vazio pra manter' : 'token do Trello';
+    $('bt-nf-tel').value = ''; $('bt-nf-sel').value = '';
     $('bt-ag-destino').value = ''; $('bt-sa-destino').value = ''; // recarrega a partir do que foi salvo
-    renderStatusBot(); renderGruposLiberados(); renderNumeros(); renderRecentes(); renderDestinos(); renderLogBot(); renderAprender();
+    renderStatusBot(); renderGruposLiberados(); renderNumeros(); renderRecentes(); renderDestinos(); renderLogBot(); renderAprender(); renderNf();
   }
 
   /* ─── 🧠 Ensinar o bot ─── */
@@ -1617,6 +1662,39 @@
     } catch (e) { out.textContent = 'Erro: ' + e.message; }
   };
   $('bt-teste').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('bt-perguntar').click(); });
+
+  // NF do bloco: adicionar chat (da lista ou telefone digitado) — vale ao Salvar
+  $('bt-nf-add').onclick = () => {
+    const c = BOT.config;
+    c.nf = c.nf || { ativo: false, chats: [], trelloKey: '', trelloToken: '' };
+    let chat = null;
+    const tel = $('bt-nf-tel').value.replace(/\D/g, '');
+    if (tel) {
+      if (tel.length < 10) { botMsg('Telefone incompleto: DDD + número.', true); return; }
+      const t = (tel.length === 10 || tel.length === 11) ? '55' + tel : tel;
+      chat = { jid: t + '@c.us', nome: '+' + t };
+    } else {
+      const sel = $('bt-nf-sel'), opt = sel.selectedOptions[0];
+      if (!sel.value) { botMsg('Escolha um chat ou digite o telefone.', true); return; }
+      chat = { jid: sel.value, nome: (opt && opt.dataset.nome) || sel.value };
+    }
+    if (!c.nf.chats.some((x) => x.jid === chat.jid)) c.nf.chats.push(chat);
+    $('bt-nf-tel').value = '';
+    renderNf();
+    botMsg('Chat adicionado na tela — clique em Salvar configuração para valer.');
+  };
+  $('bt-nf-testar').onclick = async () => {
+    const q = $('bt-nf-teste').value.trim();
+    if (!q) return;
+    const pre = $('bt-nf-resp');
+    pre.style.display = ''; pre.textContent = 'Consultando…';
+    try {
+      const r = await chamarBot(window.whatsapx.botTestarNf(q));
+      pre.textContent = (r.resposta || '(não achou bloco nessa mensagem — o bot ficaria quieto)')
+        + `\n\n— pedaços lidos como número de bloco: ${r.candidatos.join(', ') || 'nenhum'}`;
+    } catch (e) { pre.textContent = 'Erro: ' + e.message; }
+  };
+  $('bt-nf-teste').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('bt-nf-testar').click(); });
 
   async function rodarSaudeUI(enviar) {
     const out = $('bt-sa-resp');
