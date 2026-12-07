@@ -340,7 +340,11 @@
         Mensagem sem bloco é ignorada. Precisa do bot ligado.</p>
       <label class="bt-campo"><input type="checkbox" id="bt-nf-ativo"> <b>Responder NF do bloco</b></label>
       <div class="bt-lista" id="bt-nf-chats"></div>
-      <div class="bt-campo"><span>Adicionar chat</span><select id="bt-nf-sel" style="flex:1;min-width:0"></select></div>
+      <button class="bt" id="bt-nf-escolher" style="margin-bottom:6px">➕ Escolher entre os grupos da conta…</button>
+      <div id="bt-nf-picker" style="display:none;margin-bottom:8px">
+        <input id="bt-nf-pfiltro" placeholder="Filtrar grupo..." style="margin-bottom:6px">
+        <div class="bt-lista" id="bt-nf-plista" style="max-height:200px"></div>
+      </div>
       <div class="bt-campo"><span>ou telefone</span><input id="bt-nf-tel" placeholder="privado: DDD + número (pra testar no seu)" style="flex:1;min-width:0"><button class="bt ok" id="bt-nf-add">Adicionar</button></div>
       <div class="bt-campo"><span>Trello key</span><input id="bt-nf-key" placeholder="API key do Trello" style="flex:1;min-width:0" autocomplete="off"></div>
       <div class="bt-campo"><span>Trello token</span><input id="bt-nf-token" type="password" placeholder="token do Trello" style="flex:1;min-width:0" autocomplete="off"></div>
@@ -1396,14 +1400,34 @@
         el('span', { className: 'n', textContent: g.nome, title: g.nome }),
         el('span', { className: 'm', textContent: g.jid.endsWith('@g.us') ? 'grupo' : 'privado' }), rm));
     });
-    preencherDestino($('bt-nf-sel'), null);
+    renderNfPicker();
+  }
+
+  function renderNfPicker() {
+    const c = BOT.config;
+    const box = $('bt-nf-plista'); box.replaceChildren();
+    if ($('bt-nf-picker').style.display === 'none') return;
+    if (!botGrupos) { box.append(el('div', { className: 'vazio', textContent: 'Carregando grupos…' })); return; }
+    if (botGruposErro) { box.append(el('div', { className: 'vazio', textContent: botGruposErro })); return; }
+    const f = $('bt-nf-pfiltro').value.trim().toLowerCase();
+    const lista = botGrupos.filter((g) => !f || g.nome.toLowerCase().includes(f));
+    if (!lista.length) box.append(el('div', { className: 'vazio', textContent: 'Nenhum grupo encontrado.' }));
+    lista.forEach((g) => {
+      const cb = el('input', { type: 'checkbox', checked: c.nf.chats.some((x) => x.jid === g.jid) });
+      cb.onchange = () => {
+        if (cb.checked) { if (!c.nf.chats.some((x) => x.jid === g.jid)) c.nf.chats.push({ jid: g.jid, nome: g.nome }); }
+        else c.nf.chats = c.nf.chats.filter((x) => x.jid !== g.jid);
+        renderNf();
+        botMsg('Alterado na tela — clique em Salvar configuração para valer.');
+      };
+      box.append(el('label', { className: 'bt-it', style: 'cursor:pointer' }, cb, el('span', { className: 'n', textContent: g.nome, title: g.nome })));
+    });
   }
 
   function renderDestinos() {
     const c = BOT.config;
     preencherDestino($('bt-ag-destino'), c.agenda.destino);
     preencherDestino($('bt-sa-destino'), c.saude.destino);
-    if ($('bt-nf-sel')) preencherDestino($('bt-nf-sel'), null);
   }
 
   function preencherDestino(sel, destinoAtual) {
@@ -1478,7 +1502,7 @@
     $('bt-nf-key').value = nfc.trelloKey || '';
     $('bt-nf-token').value = '';
     $('bt-nf-token').placeholder = nfc.trelloToken ? 'token salvo — deixe vazio pra manter' : 'token do Trello';
-    $('bt-nf-tel').value = ''; $('bt-nf-sel').value = '';
+    $('bt-nf-tel').value = '';
     $('bt-ag-destino').value = ''; $('bt-sa-destino').value = ''; // recarrega a partir do que foi salvo
     renderStatusBot(); renderGruposLiberados(); renderNumeros(); renderRecentes(); renderDestinos(); renderLogBot(); renderAprender(); renderNf();
   }
@@ -1667,22 +1691,30 @@
   $('bt-nf-add').onclick = () => {
     const c = BOT.config;
     c.nf = c.nf || { ativo: false, chats: [], trelloKey: '', trelloToken: '' };
-    let chat = null;
     const tel = $('bt-nf-tel').value.replace(/\D/g, '');
-    if (tel) {
-      if (tel.length < 10) { botMsg('Telefone incompleto: DDD + número.', true); return; }
-      const t = (tel.length === 10 || tel.length === 11) ? '55' + tel : tel;
-      chat = { jid: t + '@c.us', nome: '+' + t };
-    } else {
-      const sel = $('bt-nf-sel'), opt = sel.selectedOptions[0];
-      if (!sel.value) { botMsg('Escolha um chat ou digite o telefone.', true); return; }
-      chat = { jid: sel.value, nome: (opt && opt.dataset.nome) || sel.value };
-    }
+    if (tel.length < 10) { botMsg('Digite o telefone com DDD + número (ou escolha um grupo na lista).', true); return; }
+    const t = (tel.length === 10 || tel.length === 11) ? '55' + tel : tel;
+    const chat = { jid: t + '@c.us', nome: '+' + t };
     if (!c.nf.chats.some((x) => x.jid === chat.jid)) c.nf.chats.push(chat);
     $('bt-nf-tel').value = '';
     renderNf();
     botMsg('Chat adicionado na tela — clique em Salvar configuração para valer.');
   };
+  // mesma lista de grupos da conta usada em "Grupos liberados" (carrega uma vez)
+  $('bt-nf-escolher').onclick = async () => {
+    const p = $('bt-nf-picker');
+    p.style.display = p.style.display === 'none' ? 'block' : 'none';
+    if (p.style.display === 'none') return;
+    if (botGrupos && !botGruposErro && botGrupos.length) { renderNfPicker(); return; }
+    botGrupos = null; botGruposErro = ''; renderNfPicker();
+    try {
+      const cid = Number($('bt-conta').value) || BOT.config.contaId;
+      const r = await chamarBot(window.whatsapx.botGrupos(cid));
+      if (r.erro) { botGruposErro = r.erro; botGrupos = []; } else { botGrupos = r.grupos; botMsg(''); }
+    } catch (e) { botGruposErro = e.message; botGrupos = []; }
+    renderNfPicker(); renderPicker(); renderDestinos();
+  };
+  $('bt-nf-pfiltro').oninput = renderNfPicker;
   $('bt-nf-testar').onclick = async () => {
     const q = $('bt-nf-teste').value.trim();
     if (!q) return;
