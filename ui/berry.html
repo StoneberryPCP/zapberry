@@ -340,9 +340,9 @@
         Mensagem sem bloco é ignorada. Precisa do bot ligado.</p>
       <label class="bt-campo"><input type="checkbox" id="bt-nf-ativo"> <b>Responder NF do bloco</b></label>
       <div class="bt-lista" id="bt-nf-chats"></div>
-      <button class="bt" id="bt-nf-escolher" style="margin-bottom:6px">➕ Escolher entre os grupos da conta…</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px"><button class="bt" id="bt-nf-grupos">👥 Grupos…</button><button class="bt" id="bt-nf-privados">📱 Conversas privadas…</button></div>
       <div id="bt-nf-picker" style="display:none;margin-bottom:8px">
-        <input id="bt-nf-pfiltro" placeholder="Filtrar grupo..." style="margin-bottom:6px">
+        <input id="bt-nf-pfiltro" placeholder="Filtrar por nome ou telefone..." style="margin-bottom:6px">
         <div class="bt-lista" id="bt-nf-plista" style="max-height:200px"></div>
       </div>
       <div class="bt-campo"><span>ou telefone</span><input id="bt-nf-tel" placeholder="privado: DDD + número (pra testar no seu)" style="flex:1;min-width:0"><button class="bt ok" id="bt-nf-add">Adicionar</button></div>
@@ -1224,6 +1224,7 @@
   let BOT = null;            // {config, status, remetentes, log, contas}
   let botGrupos = null;      // grupos da conta, carregados sob demanda
   let botGruposErro = '';
+  let nfModo = null;        // NF do bloco: lista aberta ('grupo' | 'privado')
   let botContatos = null;    // conversas privadas da conta: {itens:[{jid,nome,tel}]} ou {erro}
   let botTimer = null;
 
@@ -1406,21 +1407,34 @@
   function renderNfPicker() {
     const c = BOT.config;
     const box = $('bt-nf-plista'); box.replaceChildren();
-    if ($('bt-nf-picker').style.display === 'none') return;
-    if (!botGrupos) { box.append(el('div', { className: 'vazio', textContent: 'Carregando grupos…' })); return; }
-    if (botGruposErro) { box.append(el('div', { className: 'vazio', textContent: botGruposErro })); return; }
+    if ($('bt-nf-picker').style.display === 'none' || !nfModo) return;
+    const grupo = nfModo === 'grupo';
+    if (grupo) {
+      if (!botGrupos) { box.append(el('div', { className: 'vazio', textContent: 'Carregando grupos…' })); return; }
+      if (botGruposErro) { box.append(el('div', { className: 'vazio', textContent: botGruposErro })); return; }
+    } else {
+      if (!botContatos) { box.append(el('div', { className: 'vazio', textContent: 'Carregando conversas…' })); return; }
+      if (botContatos.erro) { box.append(el('div', { className: 'vazio', textContent: botContatos.erro })); return; }
+    }
     const f = $('bt-nf-pfiltro').value.trim().toLowerCase();
-    const lista = botGrupos.filter((g) => !f || g.nome.toLowerCase().includes(f));
-    if (!lista.length) box.append(el('div', { className: 'vazio', textContent: 'Nenhum grupo encontrado.' }));
-    lista.forEach((g) => {
-      const cb = el('input', { type: 'checkbox', checked: c.nf.chats.some((x) => x.jid === g.jid) });
+    const fd = f.replace(/\D/g, '');
+    const fonte = grupo
+      ? botGrupos.map((g) => ({ jid: g.jid, nome: g.nome, tel: '' }))
+      : botContatos.itens.map((x) => ({ jid: x.jid, nome: x.nome, tel: x.tel || '' }));
+    const itens = fonte.filter((x) => !f || x.nome.toLowerCase().includes(f) || (fd.length >= 4 && x.tel.includes(fd)));
+    if (!itens.length) box.append(el('div', { className: 'vazio', textContent: grupo ? 'Nenhum grupo encontrado.' : 'Nenhuma conversa encontrada.' }));
+    const igual = (x, y) => y.jid === x.jid || (x.tel && y.tel && y.tel.slice(-8) === x.tel.slice(-8));
+    itens.slice(0, 300).forEach((x) => {
+      const cb = el('input', { type: 'checkbox', checked: c.nf.chats.some((y) => igual(x, y)) });
       cb.onchange = () => {
-        if (cb.checked) { if (!c.nf.chats.some((x) => x.jid === g.jid)) c.nf.chats.push({ jid: g.jid, nome: g.nome }); }
-        else c.nf.chats = c.nf.chats.filter((x) => x.jid !== g.jid);
+        if (cb.checked) { if (!c.nf.chats.some((y) => igual(x, y))) c.nf.chats.push(grupo ? { jid: x.jid, nome: x.nome } : { jid: x.jid, nome: x.nome, tel: x.tel }); }
+        else c.nf.chats = c.nf.chats.filter((y) => !igual(x, y));
         renderNf();
         botMsg('Alterado na tela — clique em Salvar configuração para valer.');
       };
-      box.append(el('label', { className: 'bt-it', style: 'cursor:pointer' }, cb, el('span', { className: 'n', textContent: g.nome, title: g.nome })));
+      box.append(el('label', { className: 'bt-it', style: 'cursor:pointer' }, cb,
+        el('span', { className: 'n', textContent: x.nome, title: x.nome }),
+        ...(x.tel ? [el('span', { className: 'm', textContent: '+' + x.tel })] : [])));
     });
   }
 
@@ -1700,20 +1714,37 @@
     renderNf();
     botMsg('Chat adicionado na tela — clique em Salvar configuração para valer.');
   };
-  // mesma lista de grupos da conta usada em "Grupos liberados" (carrega uma vez)
-  $('bt-nf-escolher').onclick = async () => {
+  // dois botões: grupos ou conversas privadas da conta (as mesmas listas de "Grupos liberados" e "Números liberados")
+  async function abrirNfPicker(modo) {
     const p = $('bt-nf-picker');
-    p.style.display = p.style.display === 'none' ? 'block' : 'none';
-    if (p.style.display === 'none') return;
-    if (botGrupos && !botGruposErro && botGrupos.length) { renderNfPicker(); return; }
-    botGrupos = null; botGruposErro = ''; renderNfPicker();
-    try {
-      const cid = Number($('bt-conta').value) || BOT.config.contaId;
-      const r = await chamarBot(window.whatsapx.botGrupos(cid));
-      if (r.erro) { botGruposErro = r.erro; botGrupos = []; } else { botGrupos = r.grupos; botMsg(''); }
-    } catch (e) { botGruposErro = e.message; botGrupos = []; }
-    renderNfPicker(); renderPicker(); renderDestinos();
-  };
+    if (p.style.display !== 'none' && nfModo === modo) { p.style.display = 'none'; nfModo = null; marcarBotoesNf(); return; }
+    nfModo = modo; p.style.display = 'block'; marcarBotoesNf();
+    $('bt-nf-pfiltro').placeholder = modo === 'grupo' ? 'Filtrar grupo...' : 'Filtrar por nome ou telefone...';
+    const cid = Number($('bt-conta').value) || BOT.config.contaId;
+    if (modo === 'grupo' && !(botGrupos && !botGruposErro && botGrupos.length)) {
+      botGrupos = null; botGruposErro = ''; renderNfPicker();
+      try {
+        const r = await chamarBot(window.whatsapx.botGrupos(cid));
+        if (r.erro) { botGruposErro = r.erro; botGrupos = []; } else { botGrupos = r.grupos; botMsg(''); }
+      } catch (e) { botGruposErro = e.message; botGrupos = []; }
+      renderPicker(); renderDestinos();
+    }
+    if (modo === 'privado' && !(botContatos && botContatos.itens)) {
+      botContatos = null; renderNfPicker();
+      try {
+        const r = await chamarBot(window.whatsapx.botContatos(cid));
+        botContatos = r.erro ? { erro: r.erro } : { itens: r.contatos };
+      } catch (e) { botContatos = { erro: e.message }; }
+      renderDestinos();
+    }
+    renderNfPicker();
+  }
+  function marcarBotoesNf() {
+    $('bt-nf-grupos').classList.toggle('ok', nfModo === 'grupo');
+    $('bt-nf-privados').classList.toggle('ok', nfModo === 'privado');
+  }
+  $('bt-nf-grupos').onclick = () => abrirNfPicker('grupo');
+  $('bt-nf-privados').onclick = () => abrirNfPicker('privado');
   $('bt-nf-pfiltro').oninput = renderNfPicker;
   $('bt-nf-testar').onclick = async () => {
     const q = $('bt-nf-teste').value.trim();
