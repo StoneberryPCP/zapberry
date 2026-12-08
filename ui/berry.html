@@ -685,16 +685,22 @@
 
   async function buscarEnviar() {
     const desde = new Date(Date.now() - 21 * 86400000).toISOString();
-    const [blocos, avisados, grupos] = await Promise.all([
+    const [blocos, grupos] = await Promise.all([
       sb('serraria_os_blocos?select=id,bloco_id_interno,bloco_id_cliente,cliente_nome,material_nome,sobra_intera,sobra_intera_cm,' +
         'serraria_os!inner(status,data_hora_final)&serraria_os.status=in.(inspecao,liberado,pcp,finalizada)' +
         `&serraria_os.data_hora_final=gte.${encodeURIComponent(desde)}&order=id.desc&limit=150`),
-      sb('zapberry_avisos?select=ref&tipo=eq.serrada&limit=10000'),
       sb('zapberry_grupos?select=cliente_id,jid,nome_grupo'),
     ]);
-    const jaAvisado = new Set(avisados.map((a) => a.ref));
     const ids = blocos.map((b) => b.id);
     const esps = ids.length ? await sb(`serraria_os_espessuras?select=bloco_id,espessura,quantidade&bloco_id=in.(${ids.join(',')})`) : [];
+    // "já avisado": consulta só as refs destes blocos. Antes puxava a tabela inteira, mas o Supabase devolve no máximo
+    // 1000 linhas por consulta — passou de 1000 avisos, blocos já avisados voltavam pra fila.
+    const refs = [...new Set(esps.map((x) => refDe(x.bloco_id, x.espessura)))];
+    const lotes = [];
+    for (let i = 0; i < refs.length; i += 60) lotes.push(refs.slice(i, i + 60));
+    const avisados = (await Promise.all(lotes.map((l) =>
+      sb(`zapberry_avisos?select=ref&ref=in.(${l.map((r) => `"${r}"`).join(',')})`)))).flat();
+    const jaAvisado = new Set(avisados.map((a) => a.ref));
     const internos = [...new Set(blocos.map((b) => b.bloco_id_interno).filter(Boolean))];
     const bps = internos.length
       ? await sb(`blocos_patio?select=id_interno,cliente_id&id_interno=in.(${internos.map((i) => `"${i}"`).join(',')})`)
