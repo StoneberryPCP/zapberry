@@ -723,7 +723,8 @@ ipcMain.handle('enviar-avisos', async (_e, itens) => {
         }).catch(() => { /* completa na próxima */ });
       }
       try {
-        await sbRest('zapberry_avisos', {
+        // on_conflict=ref: sem isso o "ignorar duplicado" olha só o id, e 1 espessura já gravada derrubava o lote inteiro (409)
+        await sbRest('zapberry_avisos?on_conflict=ref', {
           method: 'POST',
           headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
           body: JSON.stringify(item.refs.map((ref) => ({
@@ -731,7 +732,7 @@ ipcMain.handle('enviar-avisos', async (_e, itens) => {
             grupo_jid: item.grupoJid || null, quantidade: ref.qtd ?? null,
           }))),
         });
-      } catch { /* registro falhou — envio já foi; berry reconsulta */ }
+      } catch (e) { r.avisoNaoGravado = String(e.message || e).slice(0, 120); } // envio já foi; aparece no resultado
     }
     resultado.push({ cliente: item.grupoNome, ...r });
     if (berryWin && !berryWin.isDestroyed()) berryWin.webContents.send('envio-progresso', resultado);

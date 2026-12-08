@@ -850,7 +850,8 @@
       const falhas = res.filter((r) => !r.ok);
       $('status').textContent = `✅ ${ok} enviado(s)` +
         (falhas.length ? ` · ⚠ ${falhas.length} falhou: ${falhas.map((f) => `${f.cliente} (${f.motivo})`).join('; ')}` : '') +
-        (semGrupo ? ` · ${semGrupo} cliente(s) sem grupo vinculado` : '');
+        (semGrupo ? ` · ${semGrupo} cliente(s) sem grupo vinculado` : '') +
+        (res.some((r) => r.avisoNaoGravado) ? ` · ⚠ enviado mas não marcou como avisado: ${res.filter((r) => r.avisoNaoGravado).map((r) => `${r.cliente} (${r.avisoNaoGravado})`).join('; ')}` : '');
     } catch (e) {
       $('status').textContent = 'Erro no envio: ' + e.message;
     }
