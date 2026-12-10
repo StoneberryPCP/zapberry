@@ -346,6 +346,7 @@
         <div class="bt-lista" id="bt-nf-plista" style="max-height:200px"></div>
       </div>
       <div class="bt-campo"><span>ou telefone</span><input id="bt-nf-tel" placeholder="privado: DDD + número (pra testar no seu)" style="flex:1;min-width:0"><button class="bt ok" id="bt-nf-add">Adicionar</button></div>
+      <div class="bt-campo"><span>Fiscal</span><input id="bt-nf-fiscal" placeholder="DDD + número — marcado no grupo quando bloco sem NF / não marcada" style="flex:1;min-width:0"></div>
       <div class="bt-campo"><span>Repetir após</span><input id="bt-nf-intervalo" type="number" min="0" max="1440" step="5" style="width:80px"> <small style="color:var(--muted)">min — mesmo bloco no mesmo chat não é respondido de novo antes disso (0 = sempre)</small></div>
       <div class="bt-campo"><span>Trello key</span><input id="bt-nf-key" placeholder="API key do Trello" style="flex:1;min-width:0" autocomplete="off"></div>
       <div class="bt-campo"><span>Trello token</span><input id="bt-nf-token" type="password" placeholder="token do Trello" style="flex:1;min-width:0" autocomplete="off"></div>
@@ -1288,6 +1289,13 @@
         trelloKey: $('bt-nf-key').value.trim(),
         trelloToken: $('bt-nf-token').value.trim(), // vazio = mantém o salvo
         intervaloMin: Number($('bt-nf-intervalo').value || 0),
+        // telefone mudou → esquece o ID antigo (o app acha o novo pelo telefone)
+        fiscal: (() => {
+          const tel = $('bt-nf-fiscal').value.replace(/\D/g, '');
+          const ant = (c.nf && c.nf.fiscal) || {};
+          const norm = (t) => (t.length === 10 || t.length === 11 ? '55' + t : t);
+          return norm(tel) === (ant.tel || '') ? { tel: ant.tel, ids: ant.ids || [] } : { tel, ids: [] };
+        })(),
       },
       saude: {
         ...c.saude,
@@ -1525,6 +1533,7 @@
     $('bt-nf-ativo').checked = !!nfc.ativo;
     $('bt-nf-key').value = nfc.trelloKey || '';
     $('bt-nf-intervalo').value = nfc.intervaloMin ?? 20;
+    $('bt-nf-fiscal').value = (nfc.fiscal && nfc.fiscal.tel) || '';
     $('bt-nf-token').value = '';
     $('bt-nf-token').placeholder = nfc.trelloToken ? 'token salvo — deixe vazio pra manter' : 'token do Trello';
     $('bt-nf-tel').value = '';
