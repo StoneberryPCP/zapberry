@@ -722,7 +722,8 @@ ipcMain.handle('enviar-avisos', async (_e, itens) => {
           method: 'PATCH', body: JSON.stringify({ jid: r.jidDetectado, updated_at: new Date().toISOString() }),
         }).catch(() => { /* completa na próxima */ });
       }
-      try {
+      // estoque de chapas (aba Estoque p/ grupos) não tem ref: não marca nada como avisado
+      if (Array.isArray(item.refs) && item.refs.length) try {
         // on_conflict=ref: sem isso o "ignorar duplicado" olha só o id, e 1 espessura já gravada derrubava o lote inteiro (409)
         await sbRest('zapberry_avisos?on_conflict=ref', {
           method: 'POST',
