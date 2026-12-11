@@ -346,7 +346,7 @@
         <div class="bt-lista" id="bt-nf-plista" style="max-height:200px"></div>
       </div>
       <div class="bt-campo"><span>ou telefone</span><input id="bt-nf-tel" placeholder="privado: DDD + número (pra testar no seu)" style="flex:1;min-width:0"><button class="bt ok" id="bt-nf-add">Adicionar</button></div>
-      <div class="bt-campo"><span>Fiscal</span><input id="bt-nf-fiscal" placeholder="DDD + número — marcado no grupo quando bloco sem NF / não marcada" style="flex:1;min-width:0"></div>
+      <div class="bt-campo"><span>Fiscal</span><input id="bt-nf-fiscal" placeholder="DDD + número — marcado no grupo quando bloco sem NF / não marcada" style="flex:1;min-width:0"><button class="bt" id="bt-nf-fiscal-esc" type="button">📱 Escolher contato</button></div>
       <div class="bt-campo"><span>Repetir após</span><input id="bt-nf-intervalo" type="number" min="0" max="1440" step="5" style="width:80px"> <small style="color:var(--muted)">min — mesmo bloco no mesmo chat não é respondido de novo antes disso (0 = sempre)</small></div>
       <div class="bt-campo"><span>Trello key</span><input id="bt-nf-key" placeholder="API key do Trello" style="flex:1;min-width:0" autocomplete="off"></div>
       <div class="bt-campo"><span>Trello token</span><input id="bt-nf-token" type="password" placeholder="token do Trello" style="flex:1;min-width:0" autocomplete="off"></div>
@@ -1558,6 +1558,7 @@
     const box = $('bt-nf-plista'); box.replaceChildren();
     if ($('bt-nf-picker').style.display === 'none' || !nfModo) return;
     const grupo = nfModo === 'grupo';
+    const fiscal = nfModo === 'fiscal';
     if (grupo) {
       if (!botGrupos) { box.append(el('div', { className: 'vazio', textContent: 'Carregando grupos…' })); return; }
       if (botGruposErro) { box.append(el('div', { className: 'vazio', textContent: botGruposErro })); return; }
@@ -1573,6 +1574,23 @@
     const itens = fonte.filter((x) => !f || x.nome.toLowerCase().includes(f) || (fd.length >= 4 && x.tel.includes(fd)));
     if (!itens.length) box.append(el('div', { className: 'vazio', textContent: grupo ? 'Nenhum grupo encontrado.' : 'Nenhuma conversa encontrada.' }));
     const igual = (x, y) => y.jid === x.jid || (x.tel && y.tel && y.tel.slice(-8) === x.tel.slice(-8));
+    if (fiscal) {
+      // escolhe UM contato: telefone vai pro campo e o ID do WhatsApp (@lid) já fica guardado pra marcar no grupo
+      const atual = (c.nf.fiscal && c.nf.fiscal.tel) || '';
+      itens.filter((x) => x.tel || /@lid$/.test(x.jid)).slice(0, 300).forEach((x) => {
+        const rb = el('input', { type: 'radio', name: 'nf-fiscal', checked: !!(x.tel && atual && x.tel.slice(-8) === atual.slice(-8)) });
+        rb.onchange = () => {
+          c.nf.fiscal = { tel: x.tel || '', ids: [x.jid] };
+          $('bt-nf-fiscal').value = x.tel || '';
+          $('bt-nf-picker').style.display = 'none'; nfModo = null; marcarBotoesNf();
+          botMsg(`Fiscal: ${x.nome} — clique em Salvar configuração para valer.`);
+        };
+        box.append(el('label', { className: 'bt-it', style: 'cursor:pointer' }, rb,
+          el('span', { className: 'n', textContent: x.nome, title: x.nome }),
+          ...(x.tel ? [el('span', { className: 'm', textContent: '+' + x.tel })] : [])));
+      });
+      return;
+    }
     itens.slice(0, 300).forEach((x) => {
       const cb = el('input', { type: 'checkbox', checked: c.nf.chats.some((y) => igual(x, y)) });
       cb.onchange = () => {
@@ -1871,7 +1889,7 @@
     const p = $('bt-nf-picker');
     if (p.style.display !== 'none' && nfModo === modo) { p.style.display = 'none'; nfModo = null; marcarBotoesNf(); return; }
     nfModo = modo; p.style.display = 'block'; marcarBotoesNf();
-    $('bt-nf-pfiltro').placeholder = modo === 'grupo' ? 'Filtrar grupo...' : 'Filtrar por nome ou telefone...';
+    $('bt-nf-pfiltro').placeholder = modo === 'grupo' ? 'Filtrar grupo...' : modo === 'fiscal' ? 'Fiscal: filtrar por nome ou telefone...' : 'Filtrar por nome ou telefone...';
     const cid = Number($('bt-conta').value) || BOT.config.contaId;
     if (modo === 'grupo' && !(botGrupos && !botGruposErro && botGrupos.length)) {
       botGrupos = null; botGruposErro = ''; renderNfPicker();
@@ -1881,7 +1899,7 @@
       } catch (e) { botGruposErro = e.message; botGrupos = []; }
       renderPicker(); renderDestinos();
     }
-    if (modo === 'privado' && !(botContatos && botContatos.itens)) {
+    if ((modo === 'privado' || modo === 'fiscal') && !(botContatos && botContatos.itens)) {
       botContatos = null; renderNfPicker();
       try {
         const r = await chamarBot(window.whatsapx.botContatos(cid));
@@ -1894,7 +1912,9 @@
   function marcarBotoesNf() {
     $('bt-nf-grupos').classList.toggle('ok', nfModo === 'grupo');
     $('bt-nf-privados').classList.toggle('ok', nfModo === 'privado');
+    $('bt-nf-fiscal-esc').classList.toggle('ok', nfModo === 'fiscal');
   }
+  $('bt-nf-fiscal-esc').onclick = () => abrirNfPicker('fiscal');
   $('bt-nf-grupos').onclick = () => abrirNfPicker('grupo');
   $('bt-nf-privados').onclick = () => abrirNfPicker('privado');
   $('bt-nf-pfiltro').oninput = renderNfPicker;
