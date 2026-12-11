@@ -609,7 +609,7 @@
     const sel = itens.filter((i) => i.sel);
     if (sel.length === 0) return '';
     const total = sel.reduce((s, i) => s + i.qtd, 0);
-    const linhas = [saudacao(), '', '*STONEBERRY · SUAS CHAPAS DISPONÍVEIS*', `_Atualizado em ${hoje()}_`, '', '```'];
+    const linhas = [saudacao(), '', '*ATUALIZAÇÃO DO ESTOQUE DE CHAPAS*', `_Atualizado em ${hoje()}_`, '', '```'];
     linhas.push('BLOCO       ID-INT   ESP   QTD  MATERIAL');
     for (const i of sel) {
       linhas.push(`${String(i.numero || '—').padEnd(11)} ${(i.interno || '—').padEnd(8)} ${(esp2(i.esp) + 'cm').padEnd(5)} ${String(i.qtd).padStart(4)}  ${i.material}`);
@@ -882,7 +882,7 @@
   }
 
   function msgEstoque(c) {
-    const linhas = [saudacao(), '', '*STONEBERRY · SUAS CHAPAS DISPONÍVEIS*', `_Atualizado em ${hoje()}_`, '', '```'];
+    const linhas = [saudacao(), '', '*ATUALIZAÇÃO DO ESTOQUE DE CHAPAS*', `_Atualizado em ${hoje()}_`, '', '```'];
     linhas.push('BLOCO       ID-INT   ESP   QTD  MATERIAL');
     for (const i of c.linhas) {
       linhas.push(`${String(i.numero || '—').padEnd(11)} ${(i.interno || '—').padEnd(8)} ${(esp2(i.esp) + 'cm').padEnd(5)} ${String(i.qtd).padStart(4)}  ${i.material}`);
