@@ -13,6 +13,14 @@
   textarea, input[type=text], select { width:100%; border:1px solid var(--line); border-radius:8px; padding:9px 10px; font-size:13px;
     background:var(--item); color:var(--txt); outline:none; font-family:inherit; }
   textarea:focus, input[type=text]:focus, select:focus { border-color:var(--ok); }
+  #fotos { display:flex; flex-wrap:wrap; gap:8px; align-items:center; flex:none; }
+  #fotos .f { position:relative; width:64px; height:64px; }
+  #fotos .f img { width:100%; height:100%; object-fit:cover; border-radius:8px; border:1px solid var(--line); display:block; }
+  #fotos .f button { position:absolute; top:-6px; right:-6px; width:20px; height:20px; border-radius:50%; border:none; background:#dc2626; color:#fff; font-size:11px; line-height:1; cursor:pointer; }
+  #addfoto { border:2px dashed var(--muted); background:var(--item); color:var(--txt); border-radius:8px; height:64px; padding:0 14px; font-size:13px; font-weight:600; cursor:pointer; }
+  #addfoto:hover { border-color:var(--ok); color:var(--ok); }
+  #fotos .dica { font-size:11.5px; color:var(--muted); flex:1; min-width:120px; line-height:1.35; }
+  body.arrastando { outline:3px dashed var(--ok); outline-offset:-6px; }
   #texto { flex:1 1 45%; min-height:120px; resize:none; line-height:1.45; }
   #lista { flex:1 1 40%; min-height:120px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; background:var(--item); }
   #lista label { display:flex; align-items:center; gap:9px; padding:8px 10px; font-size:13px; cursor:pointer; border-bottom:1px solid var(--line); }
@@ -33,6 +41,8 @@
 <body data-theme="dark">
   <h1>📨 Enviar mensagem</h1>
   <select id="conta" title="Conta do WhatsApp que envia"></select>
+  <div id="fotos"></div>
+  <input type="file" id="arq" accept="image/*" multiple hidden>
   <textarea id="texto" spellcheck="false" maxlength="8000" aria-label="Mensagem"></textarea>
   <input type="text" id="filtro" placeholder="Filtrar grupo ou conversa...">
   <div id="lista"></div>
@@ -41,6 +51,8 @@
 <script>
   const $ = (id) => document.getElementById(id);
   let contaId = null, conversas = null, erro = '', escolhido = null, recentes = [], enviando = false, rodada = 0;
+  let fotos = []; // data URLs (JPEG)
+  const MAX_FOTOS = 10, MAX_LADO = 2000, MAX_LEGENDA = 1000; // legenda de foto no WhatsApp vai até ~1024 letras
 
   const aviso = (t, cls) => { $('msg').textContent = t || ''; $('msg').className = cls || ''; };
   const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -49,8 +61,48 @@
   const pedir = async (p) => { const r = await p; if (!r.ok) throw new Error(r.erro); return r.dados; };
 
   function botao() {
-    $('enviar').disabled = enviando || !escolhido || !$('texto').value.trim();
-    $('enviar').textContent = enviando ? 'Enviando…' : escolhido ? `Enviar para ${escolhido.nome}` : 'Escolha pra quem enviar';
+    $('enviar').disabled = enviando || !escolhido || (!$('texto').value.trim() && !fotos.length);
+    const oque = fotos.length > 1 ? `${fotos.length} fotos` : fotos.length ? 'foto' : 'sem foto';
+    $('enviar').textContent = enviando ? 'Enviando…' : escolhido ? `Enviar ${oque} para ${escolhido.nome}` : 'Escolha pra quem enviar';
+  }
+
+  /* ─── Fotos: escolher arquivo, colar (Ctrl+V) ou arrastar ─── */
+  function renderFotos() {
+    const itens = fotos.map((src, i) => {
+      const d = document.createElement('div'); d.className = 'f';
+      const im = document.createElement('img'); im.src = src; im.alt = `Foto ${i + 1}`;
+      const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Tirar foto'; x.disabled = enviando;
+      x.onclick = () => { fotos.splice(i, 1); renderFotos(); botao(); };
+      d.append(im, x); return d;
+    });
+    const add = document.createElement('button'); add.id = 'addfoto'; add.textContent = fotos.length ? '+ Foto' : '📷 Adicionar foto'; add.disabled = enviando;
+    add.onclick = () => $('arq').click();
+    $('fotos').replaceChildren(...itens, add);
+    if (!fotos.length) {
+      const t = document.createElement('span'); t.className = 'dica'; t.textContent = 'ou cole com Ctrl+V, ou arraste pra cá. O texto vai na legenda.';
+      $('fotos').append(t);
+    }
+  }
+
+  async function reduzir(arquivo) {
+    const bmp = await createImageBitmap(arquivo); // já respeita a rotação da câmera
+    const k = Math.min(1, MAX_LADO / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); // PNG transparente não vira fundo preto
+    g.drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close();
+    return cv.toDataURL('image/jpeg', 0.9);
+  }
+
+  async function addFotos(arquivos) {
+    if (enviando) return;
+    let erro = '';
+    for (const a of arquivos) {
+      if (fotos.length >= MAX_FOTOS) { erro = `Máximo de ${MAX_FOTOS} fotos por envio.`; break; }
+      try { fotos.push(await reduzir(a)); } catch { erro = `Não consegui abrir ${a.name || 'a imagem'}. Use JPG ou PNG.`; }
+    }
+    aviso(erro, 'erro'); renderFotos(); botao();
   }
 
   function vazio(texto, comBotao) {
@@ -108,6 +160,7 @@
 
   function receber(d) {
     $('texto').value = d.texto || '';
+    fotos = []; renderFotos(); // mensagem nova não leva a foto da anterior
     recentes = d.recentes || [];
     aviso(d.texto ? '' : 'O link veio sem texto. Escreva ou cole a mensagem.', 'erro');
     const antes = contaId;
@@ -125,19 +178,47 @@
     if (enviando || !escolhido) return;
     const alvo = escolhido;
     enviando = true; $('conta').disabled = true; aviso(''); botao(); render();
-    let r;
-    try { r = await window.whatsapx.enviarLink({ contaId, jid: alvo.jid, nome: alvo.nome, texto: $('texto').value }); }
-    catch (e) { r = { ok: false, motivo: e.message }; }
-    enviando = false; $('conta').disabled = false;
-    if (r && r.ok) { escolhido = null; recentes = r.recentes || recentes; aviso(`Enviado para ${alvo.nome}.`, 'ok'); }
+    renderFotos(); $('texto').readOnly = true;
+    const mandar = async (x) => {
+      try { return (await window.whatsapx.enviarLink({ contaId, jid: alvo.jid, nome: alvo.nome, ...x })) || { ok: false }; }
+      catch (e) { return { ok: false, motivo: e.message }; }
+    };
+    // 1ª foto leva o texto na legenda; texto grande demais pra legenda vai como mensagem depois das fotos.
+    // O que já saiu é tirado da tela: se falhar no meio, tentar de novo manda só o que faltou.
+    const original = $('texto').value, total = fotos.length;
+    let r = { ok: true }, sairam = 0;
+    while (fotos.length && r.ok) {
+      const t = $('texto').value, cabe = t.length <= MAX_LEGENDA;
+      r = await mandar({ imagem: fotos[0], texto: cabe ? t : '' });
+      if (r.ok) { fotos.shift(); sairam++; recentes = r.recentes || recentes; if (cabe) $('texto').value = ''; renderFotos(); }
+    }
+    if (r.ok && $('texto').value.trim()) {
+      r = await mandar({ texto: $('texto').value });
+      if (r.ok) recentes = r.recentes || recentes;
+    }
+    enviando = false; $('conta').disabled = false; $('texto').readOnly = false; renderFotos();
+    if (r.ok) { escolhido = null; $('texto').value = original; aviso(`Enviado para ${alvo.nome}.`, 'ok'); }
+    else if (sairam) aviso(`Saíram ${sairam} de ${total} fotos; o que falta ficou na tela. Motivo: ${r.motivo || 'sem resposta'}. Veja a conversa antes de tentar de novo.`, 'erro');
     else aviso(`Não confirmei o envio: ${(r && r.motivo) || 'sem resposta'}. Veja a conversa antes de tentar de novo.`, 'erro');
     render(); botao();
   };
 
+  $('arq').onchange = () => { const a = [...$('arq').files]; $('arq').value = ''; addFotos(a); };
+  document.addEventListener('paste', (e) => {
+    const a = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+    if (a.length) { e.preventDefault(); addFotos(a); }
+  });
+  document.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('arrastando'); });
+  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('arrastando'); });
+  document.addEventListener('drop', (e) => {
+    document.body.classList.remove('arrastando');
+    if (!e.dataTransfer.files.length) return; // arrastar texto continua normal
+    e.preventDefault(); addFotos([...e.dataTransfer.files].filter((f) => f.type.startsWith('image/')));
+  });
   window.whatsapx.onTheme((t) => { document.body.dataset.theme = t; });
   // link novo com envio em andamento: espera terminar pra não trocar o texto no meio
   window.whatsapx.onLinkEnviar(async (d) => { while (enviando) await dorme(200); receber(d); });
-  render();
+  render(); renderFotos();
 </script>
 </body>
 </html>

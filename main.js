@@ -759,7 +759,7 @@ function abrirLinkEnviar(argv) {
     return true;
   }
   linkWin = new BrowserWindow({
-    width: 480, height: 700, minWidth: 380, minHeight: 520, title: 'Enviar mensagem — ZapBerry',
+    width: 500, height: 800, minWidth: 400, minHeight: 600, title: 'Enviar mensagem — ZapBerry',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     autoHideMenuBar: true, backgroundColor: '#111b21',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
@@ -781,8 +781,11 @@ ipcMain.handle('link-enviar-mandar', async (_e, d) => {
   const jid = String(d?.jid ?? '');
   const texto = limparTexto(d?.texto);
   if (!/^[\w.-]+@(g\.us|c\.us|lid)$/.test(jid)) return { ok: false, motivo: 'conversa inválida' };
-  if (!texto.trim()) return { ok: false, motivo: 'mensagem vazia' };
-  const r = await enviarViaWpp({ contaId: d.contaId, grupoNome: String(d.nome ?? ''), grupoJid: jid, texto });
+  const imagem = d?.imagem ? String(d.imagem) : null; // foto (data URL) com o texto na legenda
+  if (imagem && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(imagem)) return { ok: false, motivo: 'foto inválida' };
+  if (!imagem && !texto.trim()) return { ok: false, motivo: 'mensagem vazia' };
+  const alvo = { contaId: d.contaId, grupoNome: String(d.nome ?? ''), grupoJid: jid };
+  const r = imagem ? await enviarImagemViaWpp({ ...alvo, imagem, legenda: texto }) : await enviarViaWpp({ ...alvo, texto });
   if (!r.ok) return r;
   cfg.linkRecentes = [jid, ...(cfg.linkRecentes || []).filter((j) => j !== jid)].slice(0, 5);
   saveCfg();
@@ -797,8 +800,8 @@ ipcMain.handle('link-enviar-mandar', async (_e, d) => {
 let avisoFila = null;
 let avisoEstado = null; // { avisoId, total, jaEnviados, resultados[], fase, pausado, proximoEm, motivoFim, atual }
 
-async function enviarImagemViaWpp({ grupoNome, grupoJid, imagem, legenda }) {
-  const view = views.get(cfg.ativa);
+async function enviarImagemViaWpp({ contaId, grupoNome, grupoJid, imagem, legenda }) {
+  const view = views.get(contaId ?? cfg.ativa);
   if (!view) return { ok: false, motivo: 'nenhuma conta ativa' };
   await injetarWaJs(view.webContents);
   const script = `(async () => {
