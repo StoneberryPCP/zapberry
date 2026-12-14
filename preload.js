@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('whatsapx', {
   botIgnorar: (texto) => ipcRenderer.invoke('bot-ignorar', texto),
   botEsquecer: (frase) => ipcRenderer.invoke('bot-esquecer', frase),
   berryInserir: (texto) => ipcRenderer.send('berry-inserir', texto),
+  onLinkEnviar: (cb) => ipcRenderer.on('link-enviar', (_e, d) => cb(d)),
+  enviarLink: (d) => ipcRenderer.invoke('link-enviar-mandar', d),
   getSnippets: () => ipcRenderer.invoke('get-snippets'),
   saveSnippets: (lista) => ipcRenderer.send('save-snippets', lista),
   onContas: (cb) => ipcRenderer.on('contas', (_e, d) => cb(d)),

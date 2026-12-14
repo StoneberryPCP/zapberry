@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Enviar mensagem</title>
+<style>
+  :root { --bg:#f0f2f5; --item:#fff; --line:#d1d7db; --txt:#111b21; --muted:#667781; --ok:#16a34a; --erro:#dc2626; }
+  [data-theme="dark"] { --bg:#0f171c; --item:#202c33; --line:#26343d; --txt:#e9edef; --muted:#8696a0; --erro:#f87171; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--txt); font-family:'Segoe UI',system-ui,sans-serif; padding:16px; height:100vh; display:flex; flex-direction:column; gap:10px; }
+  h1 { font-size:16px; }
+  label.t { font-size:12px; font-weight:600; color:var(--muted); }
+  textarea, input[type=text], select { width:100%; border:1px solid var(--line); border-radius:8px; padding:9px 10px; font-size:13px;
+    background:var(--item); color:var(--txt); outline:none; font-family:inherit; }
+  textarea:focus, input[type=text]:focus, select:focus { border-color:var(--ok); }
+  #texto { flex:1 1 45%; min-height:120px; resize:none; line-height:1.45; }
+  #lista { flex:1 1 40%; min-height:120px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; background:var(--item); }
+  #lista label { display:flex; align-items:center; gap:9px; padding:8px 10px; font-size:13px; cursor:pointer; border-bottom:1px solid var(--line); }
+  #lista label:last-child { border-bottom:none; }
+  #lista label:hover { background:var(--bg); }
+  #lista input { flex:none; width:auto; accent-color:var(--ok); }
+  #lista .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  #lista .m { flex:none; font-size:11px; color:var(--muted); }
+  #lista .vazio { padding:18px 12px; text-align:center; font-size:12.5px; color:var(--muted); }
+  #lista .vazio button { margin-top:10px; border:1px solid var(--line); background:var(--bg); color:var(--txt); border-radius:8px; padding:6px 12px; cursor:pointer; font-weight:600; }
+  #msg { font-size:12.5px; font-weight:600; min-height:17px; }
+  #msg.ok { color:var(--ok); } #msg.erro { color:var(--erro); }
+  #enviar { padding:12px; border-radius:10px; border:none; font-weight:700; font-size:14px; cursor:pointer; background:var(--ok); color:#fff;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:none; }
+  #enviar:disabled { opacity:.45; cursor:not-allowed; }
+</style>
+</head>
+<body data-theme="dark">
+  <h1>📨 Enviar mensagem</h1>
+  <select id="conta" title="Conta do WhatsApp que envia"></select>
+  <textarea id="texto" spellcheck="false" maxlength="8000" aria-label="Mensagem"></textarea>
+  <input type="text" id="filtro" placeholder="Filtrar grupo ou conversa...">
+  <div id="lista"></div>
+  <p id="msg" role="status"></p>
+  <button id="enviar" disabled>Escolha pra quem enviar</button>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let contaId = null, conversas = null, erro = '', escolhido = null, recentes = [], enviando = false, rodada = 0;
+
+  const aviso = (t, cls) => { $('msg').textContent = t || ''; $('msg').className = cls || ''; };
+  const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // main responde { ok, dados } ou { ok:false, erro }
+  const pedir = async (p) => { const r = await p; if (!r.ok) throw new Error(r.erro); return r.dados; };
+
+  function botao() {
+    $('enviar').disabled = enviando || !escolhido || !$('texto').value.trim();
+    $('enviar').textContent = enviando ? 'Enviando…' : escolhido ? `Enviar para ${escolhido.nome}` : 'Escolha pra quem enviar';
+  }
+
+  function vazio(texto, comBotao) {
+    const d = document.createElement('div'); d.className = 'vazio'; d.textContent = texto;
+    if (comBotao) {
+      const b = document.createElement('button'); b.textContent = 'Tentar de novo'; b.onclick = carregar;
+      d.append(document.createElement('br'), b);
+    }
+    $('lista').append(d);
+  }
+
+  function render() {
+    $('lista').replaceChildren();
+    if (erro) return vazio(erro, true);
+    if (!conversas) return vazio('Carregando grupos e conversas…');
+    const f = $('filtro').value.trim().toLowerCase();
+    const fd = f.replace(/\D/g, '');
+    const pos = (c) => { const i = recentes.indexOf(c.jid); return i < 0 ? 99 : i; };
+    const itens = conversas
+      .filter((c) => !f || c.nome.toLowerCase().includes(f) || (fd.length >= 4 && (c.tel || '').includes(fd)))
+      .sort((a, b) => pos(a) - pos(b)); // usados por último primeiro; o resto mantém a ordem (grupos, depois conversas)
+    if (!itens.length) return vazio('Nada encontrado.');
+    for (const c of itens.slice(0, 300)) {
+      const l = document.createElement('label');
+      const r = document.createElement('input'); r.type = 'radio'; r.name = 'alvo'; r.checked = !!escolhido && escolhido.jid === c.jid; r.disabled = enviando;
+      r.onchange = () => { escolhido = c; aviso(''); botao(); };
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = c.nome; n.title = c.nome;
+      const m = document.createElement('span'); m.className = 'm'; m.textContent = c.grupo ? 'grupo' : (c.tel ? '+' + c.tel : 'conversa');
+      l.append(r, n, m); $('lista').append(l);
+    }
+  }
+
+  // O WhatsApp pode estar abrindo agora (o link ligou o ZapBerry): insiste algumas vezes antes de mostrar o erro
+  async function carregar() {
+    const minha = ++rodada;
+    conversas = null; erro = ''; escolhido = null; render(); botao();
+    let falha = '';
+    for (let i = 0; i < 5; i++) {
+      try {
+        const g = await pedir(window.whatsapx.botGrupos(contaId));
+        if (minha !== rodada) return;
+        if (g && Array.isArray(g.grupos)) {
+          const p = await pedir(window.whatsapx.botContatos(contaId)).catch(() => null);
+          if (minha !== rodada) return;
+          conversas = [...g.grupos.map((x) => ({ ...x, grupo: true })), ...((p && p.contatos) || [])];
+          render(); return;
+        }
+        falha = (g && g.erro) || 'Não consegui ler as conversas.';
+      } catch (e) { falha = e.message; }
+      await dorme(1500);
+      if (minha !== rodada) return;
+    }
+    erro = falha; render();
+  }
+
+  function receber(d) {
+    $('texto').value = d.texto || '';
+    recentes = d.recentes || [];
+    aviso(d.texto ? '' : 'O link veio sem texto. Escreva ou cole a mensagem.', 'erro');
+    const antes = contaId;
+    $('conta').replaceChildren(...d.contas.map((c) => { const o = document.createElement('option'); o.value = c.id; o.textContent = c.nome; return o; }));
+    $('conta').style.display = d.contas.length > 1 ? '' : 'none';
+    contaId = d.contaId; $('conta').value = String(contaId);
+    escolhido = null; // mensagem nova: escolher de novo, pra não ir pro grupo da anterior sem querer
+    if (antes !== contaId || !conversas) carregar(); else { render(); botao(); }
+  }
+
+  $('conta').onchange = () => { contaId = Number($('conta').value); carregar(); };
+  $('filtro').oninput = render;
+  $('texto').oninput = botao;
+  $('enviar').onclick = async () => {
+    if (enviando || !escolhido) return;
+    const alvo = escolhido;
+    enviando = true; $('conta').disabled = true; aviso(''); botao(); render();
+    let r;
+    try { r = await window.whatsapx.enviarLink({ contaId, jid: alvo.jid, nome: alvo.nome, texto: $('texto').value }); }
+    catch (e) { r = { ok: false, motivo: e.message }; }
+    enviando = false; $('conta').disabled = false;
+    if (r && r.ok) { escolhido = null; recentes = r.recentes || recentes; aviso(`Enviado para ${alvo.nome}.`, 'ok'); }
+    else aviso(`Não confirmei o envio: ${(r && r.motivo) || 'sem resposta'}. Veja a conversa antes de tentar de novo.`, 'erro');
+    render(); botao();
+  };
+
+  window.whatsapx.onTheme((t) => { document.body.dataset.theme = t; });
+  // link novo com envio em andamento: espera terminar pra não trocar o texto no meio
+  window.whatsapx.onLinkEnviar(async (d) => { while (enviando) await dorme(200); receber(d); });
+  render();
+</script>
+</body>
+</html>

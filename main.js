@@ -3,13 +3,14 @@
 // UI da barra lateral é HTML puro (ui/sidebar.html) — leve, sem framework.
 const {
   app, BrowserWindow, BrowserView, Tray, Menu, MenuItem, shell, ipcMain,
-  nativeTheme, nativeImage, globalShortcut, session, dialog, Notification, powerSaveBlocker, safeStorage,
+  nativeTheme, nativeImage, globalShortcut, session, dialog, Notification, powerSaveBlocker, safeStorage, clipboard,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { criarFila } = require('./lib/filaAviso');
 const { criarServico } = require('./lib/bot/servico');
 const { criarAuth, criarRest, cifraElectron } = require('./lib/sbAuth');
+const { ESQUEMA, lerLink, limparTexto } = require('./lib/linkEnviar');
 
 const SIDEBAR_W = 76;
 const WA_URL = 'https://web.whatsapp.com';
@@ -22,6 +23,7 @@ let tray = null;
 let snipWin = null;
 let berryWin = null;
 let autoWin = null;
+let linkWin = null;          // janela "Enviar mensagem" (link zapberry:// do sistema)
 let cfg = null;
 let bot = null;              // serviço do bot "berry" (lib/bot/servico.js)
 let auth = null;             // login no Supabase (lib/sbAuth.js): o banco só aceita quem está logado
@@ -338,7 +340,7 @@ async function aplicarBlur(on) {
 function aplicarTema() {
   nativeTheme.themeSource = cfg.tema;
   const t = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
-  for (const w of [win, snipWin, berryWin]) {
+  for (const w of [win, snipWin, berryWin, linkWin]) {
     if (w && !w.isDestroyed()) { w.webContents.send('ui-theme', t); w.webContents.send('tema-escolha', cfg.tema); }
   }
 }
@@ -533,7 +535,7 @@ ipcMain.on('menu-reacao', () => {
 
 // Envio preferencial: WA-JS (API interna, por ID). Fallback: automação da UI.
 async function enviarViaWpp(item) {
-  const view = views.get(cfg.ativa);
+  const view = views.get(item.contaId ?? cfg.ativa);
   if (!view) return { ok: false, motivo: 'nenhuma conta ativa' };
   await injetarWaJs(view.webContents);
   const script = `(async () => {
@@ -740,6 +742,51 @@ ipcMain.handle('enviar-avisos', async (_e, itens) => {
     await new Promise((res) => setTimeout(res, 2500)); // pausa entre grupos
   }
   return resultado;
+});
+
+/* ─── Link zapberry://enviar?text=... ───────────────────────────────
+   O sistema Stoneberry abre este link no computador. Mostra a janela com o texto pronto; a pessoa escolhe
+   o grupo e clica em Enviar. O link sozinho nunca envia (qualquer site pode abrir um link destes). */
+let linkPendente = null;
+function abrirLinkEnviar(argv) {
+  const link = lerLink(argv);
+  if (!link) return false;
+  linkPendente = link.clip ? limparTexto(clipboard.readText()) : link.texto;
+  if (linkWin && !linkWin.isDestroyed()) {
+    if (linkWin.isMinimized()) linkWin.restore();
+    linkWin.show(); linkWin.focus();
+    if (!linkWin.webContents.isLoading()) mandarLinkPendente();
+    return true;
+  }
+  linkWin = new BrowserWindow({
+    width: 480, height: 700, minWidth: 380, minHeight: 520, title: 'Enviar mensagem — ZapBerry',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    autoHideMenuBar: true, backgroundColor: '#111b21',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  linkWin.loadFile(path.join(__dirname, 'ui', 'enviar.html'));
+  linkWin.webContents.on('did-finish-load', () => { aplicarTema(); mandarLinkPendente(); });
+  linkWin.on('closed', () => { linkWin = null; });
+  linkWin.show(); linkWin.focus();
+  return true;
+}
+function mandarLinkPendente() {
+  if (linkPendente == null || !linkWin || linkWin.isDestroyed()) return;
+  linkWin.webContents.send('link-enviar', {
+    texto: linkPendente, contaId: cfg.ativa, contas: cfg.contas.map((c) => ({ id: c.id, nome: c.nome })), recentes: cfg.linkRecentes || [],
+  });
+  linkPendente = null;
+}
+ipcMain.handle('link-enviar-mandar', async (_e, d) => {
+  const jid = String(d?.jid ?? '');
+  const texto = limparTexto(d?.texto);
+  if (!/^[\w.-]+@(g\.us|c\.us|lid)$/.test(jid)) return { ok: false, motivo: 'conversa inválida' };
+  if (!texto.trim()) return { ok: false, motivo: 'mensagem vazia' };
+  const r = await enviarViaWpp({ contaId: d.contaId, grupoNome: String(d.nome ?? ''), grupoJid: jid, texto });
+  if (!r.ok) return r;
+  cfg.linkRecentes = [jid, ...(cfg.linkRecentes || []).filter((j) => j !== jid)].slice(0, 5);
+  saveCfg();
+  return { ok: true, recentes: cfg.linkRecentes };
 });
 
 /* ─── Aviso geral: imagem + saudação variada pros grupos vinculados a clientes ──
@@ -1122,7 +1169,11 @@ const lock = app.requestSingleInstanceLock();
 if (!lock) {
   app.quit();
 } else {
-  app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
+  // link zapberry:// com o app já aberto chega aqui; sem link, é só alguém abrindo o app de novo
+  app.on('second-instance', (_e, argv) => {
+    if (cfg && win && abrirLinkEnviar(argv)) return;
+    if (win) { win.show(); win.focus(); }
+  });
 
   app.whenReady().then(() => {
     loadCfg();
@@ -1150,6 +1201,9 @@ if (!lock) {
     nativeTheme.on('updated', aplicarTema);
     bot.iniciar();
     iniciarAtualizacao();
+    // Registra o link zapberry:// no Windows (só o app instalado: a versão portátil roda de uma pasta temporária)
+    if (app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) app.setAsDefaultProtocolClient(ESQUEMA, process.execPath, ['--']);
+    abrirLinkEnviar(process.argv); // o próprio link ligou o app
   });
 
   app.on('window-all-closed', () => { /* fica vivo na bandeja */ });
