@@ -246,6 +246,7 @@ function destacarConta(id) {
   ['resize', 'maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen'].forEach((ev) => {
     w2.on(ev, () => { fit(); setTimeout(fit, 60); });
   });
+  w2.on('focus', () => devolverFoco(w2));
   w2.on('closed', () => {
     popped.delete(id);
     // devolve a view pra janela principal se a conta for a ativa
@@ -1054,6 +1055,21 @@ ipcMain.on('wa-secao', (_e, s) => {
 });
 ipcMain.on('ui-pronta', () => { enviarContas(); aplicarTema(); });
 
+/* ─── Foco ao voltar pra janela ─────────────────────────────────────
+   Ao voltar (Alt+Tab, salvar uma foto…), o Windows dá o teclado pra barra lateral, não pro WhatsApp: a digitação não continuava
+   e o Esc não fechava a foto. Devolve pro WhatsApp, que lembra sozinho em que campo estava. */
+function devolverFoco(janela) {
+  setTimeout(async () => {
+    try {
+      if (janela.isDestroyed() || !janela.isFocused()) return;
+      // renomeando uma conta na barra lateral: o teclado fica lá
+      if (janela === win && await win.webContents.executeJavaScript("document.activeElement?.tagName === 'INPUT'")) return;
+      const wc = janela.getBrowserView()?.webContents;
+      if (wc && !wc.isFocused() && janela.isFocused()) wc.focus();
+    } catch { /* janela fechando */ }
+  }, 50);
+}
+
 /* ─── Janela principal ──────────────────────────────────────────── */
 function criarJanela() {
   const b = cfg.bounds;
@@ -1086,7 +1102,7 @@ function criarJanela() {
     if (!app.isQuiting) { e.preventDefault(); win.hide(); } // fechar = ir pra bandeja
   });
   win.on('blur', () => { if (cfg.blurPrivacidade) aplicarBlur(true); });
-  win.on('focus', () => { aplicarBlur(false); win.flashFrame(false); });
+  win.on('focus', () => { aplicarBlur(false); win.flashFrame(false); devolverFoco(win); });
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && handleAtalho(input)) e.preventDefault();
   });
